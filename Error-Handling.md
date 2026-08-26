@@ -1,11 +1,11 @@
 ## Error types
 
-### OKXError
+### Error
 
 Custom error type for OKX API errors.
 
 ```go
-type OKXError struct {
+type Error struct {
     Code    string // OKX error code
     Message string // Error message
     Raw     []byte // Raw response
@@ -42,17 +42,21 @@ if err != nil {
 }
 ```
 
-### Type assertion
+### Using errors.As
+
+API errors can wrap sentinel errors. Use `errors.As` to retrieve detailed OKX
+error information while still using `errors.Is` for sentinel errors.
 
 ```go
 balances, err := client.Account.GetBalance(ctx, nil)
 if err != nil {
-    if okxErr, ok := err.(*okx.OKXError); ok {
-        fmt.Printf("OKX error code: %s\n", okxErr.Code)
-        fmt.Printf("Message: %s\n", okxErr.Message)
-        
+    var apiErr *okx.Error
+    if errors.As(err, &apiErr) {
+        fmt.Printf("OKX error code: %s\n", apiErr.Code)
+        fmt.Printf("Message: %s\n", apiErr.Message)
+
         // Handle specific codes
-        switch okxErr.Code {
+        switch apiErr.Code {
         case "50000":
             // Body cannot be empty
         case "50001":
@@ -95,21 +99,21 @@ Full list: https://www.okx.com/docs-v5/en/#error-code
 func getBalanceWithRetry(client *okx.RestClient, ctx context.Context, maxRetries int) ([]models.Balance, error) {
     var balances []models.Balance
     var err error
-    
+
     for i := 0; i < maxRetries; i++ {
         balances, err = client.Account.GetBalance(ctx, nil)
         if err == nil {
             return balances, nil
         }
-        
+
         if errors.Is(err, okx.ErrRateLimited) {
             time.Sleep(time.Second * time.Duration(i+1))
             continue
         }
-        
+
         return nil, err
     }
-    
+
     return nil, err
 }
 ```
@@ -119,24 +123,24 @@ func getBalanceWithRetry(client *okx.RestClient, ctx context.Context, maxRetries
 ```go
 func retryWithBackoff(fn func() error, maxRetries int) error {
     backoff := time.Second
-    
+
     for i := 0; i < maxRetries; i++ {
         err := fn()
         if err == nil {
             return nil
         }
-        
+
         if !errors.Is(err, okx.ErrRateLimited) {
             return err
         }
-        
+
         time.Sleep(backoff)
         backoff *= 2
         if backoff > 30*time.Second {
             backoff = 30 * time.Second
         }
     }
-    
+
     return fmt.Errorf("max retries exceeded")
 }
 
